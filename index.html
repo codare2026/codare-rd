@@ -283,6 +283,19 @@ async function warmCache() {
     } catch(e) { return []; }
   };
 
+  // 失敗回傳 null（跟「沒有新資料」的空陣列分開）
+  const safeGetStrict = async (url) => {
+    try {
+      const res = await Promise.race([
+        fetch(url, { headers: GET_HDRS }),
+        new Promise((_, r) => setTimeout(() => r(new Error('t')), 20000))
+      ]);
+      if (!res.ok) return null;
+      const data = await res.json();
+      return Array.isArray(data) ? data : null;
+    } catch(e) { return null; }
+  };
+
   const save = (rows) => rows.forEach(({ key, value }) => {
    if (!key) return;
    // 如果這筆資料在 pending queue 裡，代表本機版本比 Supabase 新，不要覆蓋！
@@ -307,11 +320,20 @@ async function warmCache() {
 
   if (lastSync) {
     // 增量同步：只抓上次同步後有變動的資料（大幅節省流量）
-    const rows = await safeGet(
-      `${SB_URL}/rest/v1/cd?updated_at=gt.${encodeURIComponent(lastSync)}&select=key,value&limit=500&order=updated_at`
-    );
-    save(rows);
-    localStorage.setItem(lastSyncKey, now);
+    // 「上次同步時間」用雲端資料本身的時間往前推，而且只在成功抓到時才推進：
+    // 網路慢、逾時或一次超過 500 筆時，下次會從沒抓到的地方繼續，不會漏資料
+    let cursor = lastSync;
+    for (let page = 0; page < 20; page++) {
+      const rows = await safeGetStrict(
+        `${SB_URL}/rest/v1/cd?updated_at=gte.${encodeURIComponent(cursor)}&select=key,value,updated_at&limit=500&order=updated_at.asc`
+      );
+      if (rows === null) break;
+      save(rows);
+      const prev = cursor;
+      const last = rows.length ? rows[rows.length - 1].updated_at : null;
+      if (last && last !== prev) { cursor = last; localStorage.setItem(lastSyncKey, cursor); }
+      if (rows.length < 500 || !last || last === prev) break;
+    }
   } else {
     // 第一次登入：完整同步本 RD 相關資料
     // Step 1: 抓 RD 本身資料 + 所有 dynuser_（找出本 RD 的學員）
@@ -340,8 +362,8 @@ async function warmCache() {
       results.forEach(rows => save(rows));
     }
 
-    // 記錄本次同步時間
-    localStorage.setItem(lastSyncKey, now);
+    // 記錄本次同步時間（往前抓 10 分鐘緩衝，避免電腦時鐘不準漏掉剛好那段時間的資料）
+    localStorage.setItem(lastSyncKey, new Date(Date.now() - 10 * 60 * 1000).toISOString());
   }
 }
 
@@ -2359,6 +2381,19 @@ function renderFeedbackCalendar(s, today) {
     ${rows.join('')}`;
 }
 
+// 週計畫可能是在別台電腦／手機設定的，本機快取不一定有 → 進到飲食回饋時直接向雲端確認一次
+const _fbPlanChecked = {};
+function ensureFbPlanFresh(studentId, week) {
+  const k = `wplan_${studentId}_${week}`;
+  if (_fbPlanChecked[k]) return;
+  _fbPlanChecked[k] = Date.now();
+  const before = JSON.stringify(gs(k) ?? null);
+  Promise.all([refreshKeyFromServer(k), refreshKeyFromServer(`rdest_${studentId}`)]).then(() => {
+    if (JSON.stringify(gs(k) ?? null) === before) return;
+    if (currentSection === 'feedback' && feedbackStudentId === studentId) safeRerenderMainContent(renderFeedback);
+  }).catch(() => { delete _fbPlanChecked[k]; });
+}
+
 function renderFeedback() {
   const students = getActiveStudents();
   const today = todayStr();
@@ -2434,6 +2469,7 @@ function renderFeedback() {
     const wi2 = wGroups2.findIndex(wg => wg.dates.includes(selectedFeedbackDay));
     const curWeek2 = wi2 >= 0 ? wi2 + 1 : 1;
     const dayPlan = gs(`wplan_${s.id}_${curWeek2}`) || {};
+    ensureFbPlanFresh(s.id, curWeek2);
     const mealPlanMap2 = {
       breakfast: dayPlan.breakfast || '',
       snack1: '',
