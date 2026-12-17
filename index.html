@@ -4281,6 +4281,7 @@ function sendIntakeFormModal(studentId) {
 // BODY TRACKING
 // ══════════════════════════════════════
 let btStudentId = null;
+let btTab = 'body'; // 體態追蹤分頁：body 體態數值／exercise 運動狀態
 
 // ── 建立體態趨勢圖（可橫向滾動，體重/體脂/腰圍共用）──
 function buildTrendChart(prog, wGroups, field, unit, color, label) {
@@ -4393,61 +4394,18 @@ function renderBodyTrack() {
       <td><input type="number" step="0.1" value="${p.muscle || ''}" placeholder="--" style="width:60px;border:1.5px solid var(--g2);border-radius:6px;padding:5px 8px;font-size:13px;text-align:center;font-family:inherit;outline:none" onfocus="this.style.borderColor='var(--teal)'" onblur="this.style.borderColor='var(--g2)'" data-si="${i}" data-sf="muscle" onchange="updateBtProg(this,'${s.id}')"></td>
     </tr>`).join('');
 
-  return `
-  <div class="page-header">
-    <h1>體態追蹤</h1>
-    <p>追蹤每位學員的身體數值變化，對照建檔目標評估進度</p>
-  </div>
 
-  <div style="display:flex;gap:8px;margin-bottom:20px;flex-wrap:wrap">${studentTabs}</div>
+  // ── 週次排序：本週在最上面，往下是較早的週；還沒到的週收在最下面 ──
+  const todayId = todayStr();
+  let curIdx = wGroups.findIndex(g => g.dates.includes(todayId));
+  if (curIdx < 0) {
+    const firstDay = sDates.length ? dayIdToDate(sDates[0]) : null;
+    curIdx = (firstDay && new Date() < firstDay) ? 0 : totalWeeks - 1;
+  }
+  const pastWeeks = Array.from({ length: curIdx + 1 }, (_, k) => curIdx - k);
+  const futureWeeks = Array.from({ length: Math.max(0, totalWeeks - curIdx - 1) }, (_, k) => curIdx + 1 + k);
 
-  ${bodyBannerHTML}
-
-  <!-- Student header -->
-  <div class="card" style="margin-bottom:16px;padding:14px 18px">
-    <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
-      <div class="student-avatar" style="width:46px;height:46px;font-size:18px">${s.name.charAt(0)}</div>
-      <div style="flex:1">
-        <div class="fw7" style="font-size:15px">${s.name}</div>
-        <div class="text-muted">目標：${goalW ? `體重 ${goalW}kg` : '——'}${goalF ? `｜體脂 ${goalF}%` : ''}　建檔體重：${startW ? startW + 'kg' : '——'}　建檔體脂：${startF ? startF + '%' : '——'}</div>
-      </div>
-      <div style="display:flex;gap:8px;flex-shrink:0">
-        <button class="btn btn-outline btn-sm" onclick="refreshBodyTrack('${s.id}')">🔄 同步學員最新數值</button>
-        <button class="btn btn-outline btn-sm" onclick="openIntakeCard('${s.id}');showSection('students')">查看建檔資料</button>
-      </div>
-    </div>
-    <div style="margin-top:8px;font-size:12px;color:var(--g4);background:var(--g0);border-radius:6px;padding:6px 10px">
-      💡 學員在 App 填寫體重後，點「🔄 同步學員最新數值」即可看到最新資料。營養師也可直接在欄位輸入更正。
-    </div>
-  </div>
-
-  <!-- Summary stats -->
-  <div class="grid4" style="margin-bottom:16px">
-    <div class="stat-box">
-      <div class="stat-val" style="font-size:22px">${latestW ? latestW.weight + 'kg' : '——'}</div>
-      <div class="stat-label">最新體重</div>
-    </div>
-    <div class="stat-box">
-      <div class="stat-val" style="font-size:22px;color:${diffW !== null ? (diffW < 0 ? 'var(--teal)' : 'var(--red)') : 'var(--g8)'}">${diffW !== null ? (diffW > 0 ? '+' : '') + diffW + 'kg' : '——'}</div>
-      <div class="stat-label">與建檔相比</div>
-    </div>
-    <div class="stat-box">
-      <div class="stat-val" style="font-size:22px;color:${remainW !== null ? (remainW <= 0 ? 'var(--teal)' : 'var(--amber)') : 'var(--g8)'}">${remainW !== null ? (remainW > 0 ? '還差 ' + remainW + 'kg' : '已達標 🎉') : '——'}</div>
-      <div class="stat-label">距離目標</div>
-    </div>
-    <div class="stat-box">
-      <div class="stat-val" style="font-size:22px">${latestF ? latestF.fat + '%' : '——'}</div>
-      <div class="stat-label">最新體脂</div>
-    </div>
-  </div>
-
-  <!-- Charts：體重／體脂／腰圍趨勢，皆可橫向滾動 -->
-  ${buildTrendChart(prog, wGroups, 'weight', 'kg', 'var(--teal)', '體重')}
-  ${buildTrendChart(prog, wGroups, 'fat', '%', '#f59e0b', '體脂')}
-  ${buildTrendChart(prog, wGroups, 'waist', 'cm', '#8b5cf6', '腰圍')}
-
-  <!-- Per-week: data + plan side by side -->
-  ${Array.from({ length: totalWeeks }, (_, i) => i).map(i => {
+  const bodyWeekCard = (i) => {
     const p = prog[i] || {};
     const plan = gs(`wplan_${s.id}_${i+1}`) || {};
     const wLabel = wGroups[i] ? wGroups[i].label : `W${i+1}`;
@@ -4463,9 +4421,9 @@ function renderBodyTrack() {
       }).join('');
     };
 
-    return `<div class="card" style="margin-bottom:14px">
+    return `<div class="card bt-wk" id="bt-body-${i}" style="margin-bottom:14px">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">
-        <div style="font-size:15px;font-weight:700;color:var(--teal)">${wLabel}</div>
+        <div style="font-size:15px;font-weight:700;color:var(--teal)">${wLabel}${i === curIdx ? ' <span style="font-size:11px;font-weight:700;color:#fff;background:var(--teal);padding:1px 8px;border-radius:10px;vertical-align:2px">本週</span>' : ''}</div>
         <button class="btn btn-outline btn-sm" onclick="wpStudentId='${s.id}';wpWeek=${i+1};showSection('weekplan')">✏️ 編輯週計畫</button>
       </div>
 
@@ -4534,11 +4492,10 @@ function renderBodyTrack() {
         </div>
       </div>
     </div>`;
-  }).join('')}
-
-${(() => {
-    const wGroups2 = buildWeekGroups(buildStudentDates(s.start, s.end));
-    return wGroups2.map((wg, wi) => {
+  };
+  const exWeekCard = (wi) => {
+    const wg = wGroups[wi];
+    if (!wg) return '';
       const weekDays = wg.dates.map(d => {
         const f = gs(`food_${s.id}_${d}`);
         const NO_EX_WORDS = /^(無|沒有|no|x)$/i; const hasEx = f && f.exType && f.exType.trim() && !NO_EX_WORDS.test(f.exType.trim());
@@ -4558,15 +4515,103 @@ ${(() => {
         const f = gs(`food_${s.id}_${d}`);
         return f && f.exType && f.exType.trim();
       }).length;
-      return `<div class="card">
+      return `<div class="card bt-wk" id="bt-ex-${wi}">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
-          <div class="card-title" style="margin:0">🏃 W${wi+1} 運動紀錄</div>
+          <div class="card-title" style="margin:0">🏃 W${wi+1} 運動紀錄${wi === curIdx ? ' <span style="font-size:11px;font-weight:700;color:#fff;background:var(--teal);padding:1px 8px;border-radius:10px;vertical-align:2px">本週</span>' : ''}</div>
           <span style="font-size:13px;font-weight:700;color:${exCount >= 3 ? 'var(--teal)' : 'var(--g4)'}">本週 ${exCount} 天</span>
         </div>
         <div style="display:flex;gap:4px">${weekDays}</div>
       </div>`;
-    }).join('');
-  })()}
+  };
+
+  // 快速跳到某一週
+  const weekNav = (prefix, hasData) => `
+    <div style="position:sticky;top:56px;z-index:5;background:var(--g0);display:flex;gap:6px;overflow-x:auto;padding:8px 2px;margin-bottom:12px;-webkit-overflow-scrolling:touch">
+      ${pastWeeks.map(i => `<button onclick="btJump('${prefix}-${i}')" style="flex-shrink:0;padding:5px 11px;border-radius:16px;font-size:12px;font-weight:700;font-family:inherit;cursor:pointer;border:1.5px solid ${i === curIdx ? 'var(--teal)' : 'var(--g2)'};background:${i === curIdx ? 'var(--teal)' : '#fff'};color:${i === curIdx ? '#fff' : 'var(--g6)'}">W${i + 1}${i === curIdx ? ' 本週' : ''}${hasData(i) ? `<span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:${i === curIdx ? '#fff' : 'var(--teal)'};margin-left:5px;vertical-align:2px"></span>` : ''}</button>`).join('')}
+      ${futureWeeks.length ? `<button onclick="btJump('${prefix}-future')" style="flex-shrink:0;padding:5px 11px;border-radius:16px;font-size:12px;font-family:inherit;cursor:pointer;border:1.5px dashed var(--g3);background:#fff;color:var(--g4)">之後的週次</button>` : ''}
+    </div>`;
+  const futureBlock = (prefix, cardFn) => futureWeeks.length ? `
+    <details id="${prefix}-future" class="bt-wk" style="margin-bottom:14px">
+      <summary style="cursor:pointer;font-size:13px;color:var(--g5);font-weight:700;padding:10px 4px">之後的週次（W${curIdx + 2}～W${totalWeeks}，還沒開始）</summary>
+      ${futureWeeks.map(cardFn).join('')}
+    </details>` : '';
+
+  const hasBodyData = i => { const p = prog[i] || {}; return !!(p.weight || p.fat || p.waist || p.muscle); };
+  const exDays = wi => (wGroups[wi]?.dates || []).filter(d => { const f = gs(`food_${s.id}_${d}`); return f && f.exType && f.exType.trim() && !/^(無|沒有|no|x)$/i.test(f.exType.trim()); }).length;
+
+  const bodyTabHTML = `
+  ${weekNav('bt-body', hasBodyData)}
+  <!-- Charts：體重／體脂／腰圍／肌肉量趨勢，皆可橫向滾動 -->
+  ${buildTrendChart(prog, wGroups, 'weight', 'kg', 'var(--teal)', '體重')}
+  ${buildTrendChart(prog, wGroups, 'fat', '%', '#f59e0b', '體脂')}
+  ${buildTrendChart(prog, wGroups, 'waist', 'cm', '#8b5cf6', '腰圍')}
+  ${buildTrendChart(prog, wGroups, 'muscle', 'kg', '#ef4444', '肌肉量')}
+  <div class="card-title" style="margin:18px 0 10px">📅 每週數值與週計畫（最新在最上面）</div>
+  ${pastWeeks.map(bodyWeekCard).join('')}
+  ${futureBlock('bt-body', bodyWeekCard)}`;
+
+  const exTabHTML = `
+  ${weekNav('bt-ex', wi => exDays(wi) > 0)}
+  ${pastWeeks.map(exWeekCard).join('')}
+  ${futureBlock('bt-ex', exWeekCard)}`;
+
+  const tabBtn = (key, label) => `<button onclick="switchBtTab('${key}')" style="flex:1;padding:10px 12px;border:none;border-radius:8px;font-size:14px;font-weight:700;font-family:inherit;cursor:pointer;background:${btTab === key ? '#fff' : 'transparent'};color:${btTab === key ? 'var(--teal-dark)' : 'var(--g5)'};box-shadow:${btTab === key ? '0 1px 4px rgba(0,0,0,.08)' : 'none'}">${label}</button>`;
+
+  return `
+  <div class="page-header">
+    <h1>體態追蹤</h1>
+    <p>追蹤每位學員的身體數值變化，對照建檔目標評估進度</p>
+  </div>
+
+  <div style="display:flex;gap:8px;margin-bottom:20px;flex-wrap:wrap">${studentTabs}</div>
+
+  ${bodyBannerHTML}
+
+  <!-- Student header -->
+  <div class="card" style="margin-bottom:16px;padding:14px 18px">
+    <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+      <div class="student-avatar" style="width:46px;height:46px;font-size:18px">${s.name.charAt(0)}</div>
+      <div style="flex:1">
+        <div class="fw7" style="font-size:15px">${s.name}</div>
+        <div class="text-muted">目標：${goalW ? `體重 ${goalW}kg` : '——'}${goalF ? `｜體脂 ${goalF}%` : ''}　建檔體重：${startW ? startW + 'kg' : '——'}　建檔體脂：${startF ? startF + '%' : '——'}</div>
+      </div>
+      <div style="display:flex;gap:8px;flex-shrink:0">
+        <button class="btn btn-outline btn-sm" onclick="refreshBodyTrack('${s.id}')">🔄 同步學員最新數值</button>
+        <button class="btn btn-outline btn-sm" onclick="openIntakeCard('${s.id}');showSection('students')">查看建檔資料</button>
+      </div>
+    </div>
+    <div style="margin-top:8px;font-size:12px;color:var(--g4);background:var(--g0);border-radius:6px;padding:6px 10px">
+      💡 學員在 App 填寫體重後，點「🔄 同步學員最新數值」即可看到最新資料。營養師也可直接在欄位輸入更正。
+    </div>
+  </div>
+
+  <!-- Summary stats -->
+  <div class="grid4" style="margin-bottom:16px">
+    <div class="stat-box">
+      <div class="stat-val" style="font-size:22px">${latestW ? latestW.weight + 'kg' : '——'}</div>
+      <div class="stat-label">最新體重</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-val" style="font-size:22px;color:${diffW !== null ? (diffW < 0 ? 'var(--teal)' : 'var(--red)') : 'var(--g8)'}">${diffW !== null ? (diffW > 0 ? '+' : '') + diffW + 'kg' : '——'}</div>
+      <div class="stat-label">與建檔相比</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-val" style="font-size:22px;color:${remainW !== null ? (remainW <= 0 ? 'var(--teal)' : 'var(--amber)') : 'var(--g8)'}">${remainW !== null ? (remainW > 0 ? '還差 ' + remainW + 'kg' : '已達標 🎉') : '——'}</div>
+      <div class="stat-label">距離目標</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-val" style="font-size:22px">${latestF ? latestF.fat + '%' : '——'}</div>
+      <div class="stat-label">最新體脂</div>
+    </div>
+  </div>
+
+  <!-- 分頁：體態數值／運動狀態 -->
+  <div style="display:flex;gap:4px;background:var(--g1);padding:4px;border-radius:10px;margin-bottom:16px">
+    ${tabBtn('body', '⚖️ 體態數值')}
+    ${tabBtn('exercise', '🏃 運動狀態')}
+  </div>
+  ${btTab === 'exercise' ? exTabHTML : bodyTabHTML}
+
   <!-- Notes -->
   <div class="card">
     <div class="card-title">📝 追蹤備註</div>
@@ -4589,6 +4634,18 @@ async function markBodyNotifSeen(studentId) {
   updateBadge();
   const ok = await sbWriteConfirmed(key, notif);
   showToast(ok ? '✅ 已確認' : '⚠️ 確認失敗，將自動重試');
+}
+
+function switchBtTab(tab) {
+  btTab = tab;
+  document.getElementById('main-content').innerHTML = renderBodyTrack();
+}
+function btJump(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (el.tagName === 'DETAILS') el.open = true;
+  const y = el.getBoundingClientRect().top + window.scrollY - 120; // 扣掉上方標題列＋週次列
+  window.scrollTo({ top: y, behavior: 'smooth' });
 }
 
 function switchBtStudent(id) {
